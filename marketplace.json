@@ -31,7 +31,7 @@
                         "source":  {
                                        "type":  "archive",
                                        "url":  "https://github.com/lowgun2333/gemini-chan-plugin/releases/download/v2.1.0/gemini-chan-plugin-v2.1.0.zip",
-                                       "sha256":  "94da54d28d71bc52fb4afb960d94844401457b5a80def95f74e5eefb26f2e7bf"
+                                       "sha256":  "68bf42449f161ad7382e692de16dbadfac6b1ae9673d4bdf61b490a3676ffa29"
                                    }
                     }
                 ]

@@ -79,8 +79,25 @@ namespace GeminiChanOverlay
             public int Bottom;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
         public const int GWL_EXSTYLE = -20;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
+
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        public static Point GetCursorScreenPos()
+        {
+            POINT pt;
+            if (GetCursorPos(out pt)) return new Point(pt.X, pt.Y);
+            return new Point(0, 0);
+        }
 
         [DllImport("user32.dll")]
         public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -492,7 +509,7 @@ namespace GeminiChanOverlay
         private bool _contextMenuOpen = false;
         private double _walkTargetLeft = 0;
         private double _walkTargetTop = 0;
-        private double _walkSpeedPxPerSec = 86.0;
+        private double _walkSpeedPxPerSec = 94.0;
         private double _walkCurSpeed = 0.0;
         private double _walkElapsedSec = 0.0;
         private double _walkFacingSign = 1.0;
@@ -1022,6 +1039,18 @@ namespace GeminiChanOverlay
             };
             _bubbleBorder.Visibility = Visibility.Collapsed;
             _bubbleBorder.IsHitTestVisible = false;
+            _bubbleBorder.SizeChanged += delegate(object s, SizeChangedEventArgs ev)
+            {
+                if (_isDragging && ev.HeightChanged)
+                {
+                    double dh = ev.NewSize.Height - ev.PreviousSize.Height;
+                    if (Math.Abs(dh) > 0.5)
+                    {
+                        Top -= dh;
+                        _dragStartTop -= dh;
+                    }
+                }
+            };
 
             _bubbleText = new TextBlock();
             _bubbleText.Foreground = new SolidColorBrush(Color.FromRgb(245, 241, 255));
@@ -2070,12 +2099,21 @@ namespace GeminiChanOverlay
                 scaleX -= _settleSquash * 0.55 * env;
             }
 
-            if (_isWalking && !_isDragging)
+            if (_isDragging)
             {
-                // Subtle clean forward lean while striding (no out-of-phase wobble competing with sprite cadence)
+                targetRot = 0.0;
+                transY = 0.0;
+                scaleX = 1.0;
+                scaleY = 1.0;
+            }
+            else if (_isWalking)
+            {
+                // Subtle clean forward lean + gentle in-phase vertical stride cadence (2 soft steps per 16-frame cycle)
                 double speedRatio = _walkSpeedPxPerSec > 1.0 ? Math.Min(1.0, _walkCurSpeed / _walkSpeedPxPerSec) : 0.0;
-                double strideDir = -_walkFacingSign; // faces left (+1) => lean -1.35 deg; faces right (-1) => lean +1.35 deg
-                targetRot = strideDir * 1.35 * speedRatio;
+                double strideDir = -_walkFacingSign; // faces left (+1) => lean -1.25 deg; faces right (-1) => lean +1.25 deg
+                targetRot = strideDir * 1.25 * speedRatio;
+                double cyclePhase = ((_frameIndex % 16) + (_frameAccumMs / 74.0)) / 16.0;
+                transY -= Math.Abs(Math.Sin(cyclePhase * Math.PI * 2.0)) * 1.6 * speedRatio;
             }
             _hoverLeanCurrentDeg += (targetRot - _hoverLeanCurrentDeg) * Math.Min(1.0, dtSec * 10.0);
 
@@ -2675,7 +2713,7 @@ namespace GeminiChanOverlay
             _isFalling = false;
             _mouseDownUtc = DateTime.UtcNow;
             _mouseDownLocal = e.GetPosition(_petHost);
-            _dragStartScreen = PointToScreen(e.GetPosition(this));
+            _dragStartScreen = NativeWin32.GetCursorScreenPos();
             _dragStartLeft = Left;
             _dragStartTop = Top;
             _dragLastX = _dragStartScreen.X;
@@ -2807,7 +2845,8 @@ namespace GeminiChanOverlay
 
             if (e.LeftButton != MouseButtonState.Pressed) return;
 
-            Point curScreen = PointToScreen(e.GetPosition(this));
+            // Use Win32 GetCursorPos directly so moving the window NEVER creates a PointToScreen coordinate feedback oscillation!
+            Point curScreen = NativeWin32.GetCursorScreenPos();
             Matrix m = GetFromDeviceMatrix();
             Vector deltaDip = new Vector(
                 (curScreen.X - _dragStartScreen.X) * m.M11,
@@ -2819,6 +2858,7 @@ namespace GeminiChanOverlay
                 _isDragging = true;
                 _isWalking = false;
                 _isFalling = false;
+                _settleElapsedSec = _settleDurationSec;
                 _petHost.Cursor = Cursors.SizeAll;
                 MarkUserInteraction();
                 if (_cfg.Sleeping) _nightWakeGraceUntilUtc = DateTime.UtcNow.AddMinutes(10);
@@ -2827,8 +2867,8 @@ namespace GeminiChanOverlay
 
             if (_isDragging)
             {
-                Left = Math.Round(_dragStartLeft + deltaDip.X);
-                Top = Math.Round(_dragStartTop + deltaDip.Y);
+                Left = _dragStartLeft + deltaDip.X;
+                Top = _dragStartTop + deltaDip.Y;
 
                 // Detect rapid left-right shaking while picked up -> dizzy reaction!
                 double dxMove = curScreen.X - _dragLastX;
