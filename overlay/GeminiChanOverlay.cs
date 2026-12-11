@@ -1018,9 +1018,33 @@ namespace GeminiChanOverlay
             outerStack.HorizontalAlignment = HorizontalAlignment.Center;
             outerStack.Margin = new Thickness(14, 8, 14, 8);
 
-            // Speech bubble (centered directly above head)
+            // Speech bubble in a fixed-width, fixed-min-height transparent slot so showing/hiding or resizing
+            // bubbles NEVER shifts the window width/height or jitters the character horizontally/vertically!
+            Grid bubbleSlot = new Grid();
+            bubbleSlot.Width = 256;
+            bubbleSlot.MinHeight = 58;
+            bubbleSlot.HorizontalAlignment = HorizontalAlignment.Center;
+            bubbleSlot.VerticalAlignment = VerticalAlignment.Bottom;
+            bubbleSlot.Background = Brushes.Transparent;
+            bubbleSlot.IsHitTestVisible = false;
+            bubbleSlot.SizeChanged += delegate(object s, SizeChangedEventArgs ev)
+            {
+                if (ev.HeightChanged)
+                {
+                    double dh = ev.NewSize.Height - ev.PreviousSize.Height;
+                    if (Math.Abs(dh) > 0.5)
+                    {
+                        Top -= dh;
+                        if (_isDragging) _dragStartTop -= dh;
+                        if (_isWalking) _walkTargetTop -= dh;
+                    }
+                }
+            };
+
             _bubbleBorder = new Border();
             _bubbleBorder.MaxWidth = 248;
+            _bubbleBorder.HorizontalAlignment = HorizontalAlignment.Center;
+            _bubbleBorder.VerticalAlignment = VerticalAlignment.Bottom;
             _bubbleBorder.Padding = new Thickness(12, 7, 12, 7);
             _bubbleBorder.Margin = new Thickness(0, 0, 0, 6);
             _bubbleBorder.CornerRadius = new CornerRadius(13);
@@ -1037,20 +1061,8 @@ namespace GeminiChanOverlay
                 ShadowDepth = 2,
                 Opacity = 0.5
             };
-            _bubbleBorder.Visibility = Visibility.Collapsed;
+            _bubbleBorder.Visibility = Visibility.Hidden;
             _bubbleBorder.IsHitTestVisible = false;
-            _bubbleBorder.SizeChanged += delegate(object s, SizeChangedEventArgs ev)
-            {
-                if (_isDragging && ev.HeightChanged)
-                {
-                    double dh = ev.NewSize.Height - ev.PreviousSize.Height;
-                    if (Math.Abs(dh) > 0.5)
-                    {
-                        Top -= dh;
-                        _dragStartTop -= dh;
-                    }
-                }
-            };
 
             _bubbleText = new TextBlock();
             _bubbleText.Foreground = new SolidColorBrush(Color.FromRgb(245, 241, 255));
@@ -1059,7 +1071,8 @@ namespace GeminiChanOverlay
             _bubbleText.TextWrapping = TextWrapping.Wrap;
             _bubbleText.TextAlignment = TextAlignment.Center;
             _bubbleBorder.Child = _bubbleText;
-            outerStack.Children.Add(_bubbleBorder);
+            bubbleSlot.Children.Add(_bubbleBorder);
+            outerStack.Children.Add(bubbleSlot);
 
             // Hover pill bar in a fixed-height slot so showing/hiding it NEVER shifts the pet vertically!
             Grid hoverSlot = new Grid();
@@ -1806,9 +1819,7 @@ namespace GeminiChanOverlay
 
         private double GetActionVisualHeightScale(string act)
         {
-            // Portrait-backed actions share the exact standing height; legacy sheets retain their visual tuning.
-            if (act == "tsundere") return 1.05;
-            if (act == "greeting") return 1.03;
+            // Keep standing/walking/interactive actions at identical height (1.0) so switching actions never jumps in scale.
             if (act == "sleep") return 0.90;
             return 1.0;
         }
@@ -1917,27 +1928,8 @@ namespace GeminiChanOverlay
 
             if (!sameAction)
             {
-                // Add subtle physical follow-through so action transitions feel alive and connected
-                if (prevAction == "walk" && act == "idle")
-                {
-                    StartSettleMotion(0.38, 3.2, -0.024); // gentle step-plant settle into standing
-                }
-                else if (act == "happy_pet" || act == "greeting")
-                {
-                    StartSettleMotion(0.36, -6.5, 0.030); // joyful light hop
-                }
-                else if (act == "tsundere")
-                {
-                    StartSettleMotion(0.30, -3.5, 0.022); // crisp huff pop
-                }
-                else if (act == "walk")
-                {
-                    StartSettleMotion(0.28, -2.5, 0.015); // light push-off into stride
-                }
-                else if (act == "idle")
-                {
-                    StartSettleMotion(0.32, 2.0, -0.014); // calm settle
-                }
+                // Keep action transitions rock-steady (pure smooth cross-fade dissolve without jarring hop/squash jitter)
+                _settleElapsedSec = _settleDurationSec;
             }
 
             if (!sameAction || forceInterrupt)
@@ -1987,10 +1979,11 @@ namespace GeminiChanOverlay
             if (dtSec > 0.08) dtSec = 0.08;
             _lastRenderUtc = now;
 
-            // 1. Bubble auto-hide
+            // 1. Bubble auto-hide (Hidden keeps fixed bubbleSlot layout steady so pet never jumps)
             if (_bubbleHideUtc != DateTime.MinValue && now >= _bubbleHideUtc)
             {
-                _bubbleBorder.Visibility = Visibility.Collapsed;
+                _bubbleBorder.Visibility = Visibility.Hidden;
+                _bubbleText.Text = "";
                 _bubbleHideUtc = DateTime.MinValue;
             }
 
@@ -2132,7 +2125,6 @@ namespace GeminiChanOverlay
                     _lastHoverGreetUtc = now;
                     if (_cfg.ChatterEnabled && _quotaCard.Visibility != Visibility.Visible)
                     {
-                        StartSettleMotion(0.30, -3.5, 0.018);
                         ShowBubble(PickRandom(LinesHoverGreet), 3600);
                     }
                 }
@@ -2482,7 +2474,6 @@ namespace GeminiChanOverlay
             }
             string act = _rng.NextDouble() < 0.70 ? "cheer_jump" : "star_orbit";
             TransitionAction(act, PRI_TAP_INTERACT, 1, false, PickRandom(LinesDoubleClick), 4200, true);
-            StartSettleMotion(0.42, -9.5, 0.040);
         }
 
         private void TriggerFeedFish()
@@ -2495,7 +2486,6 @@ namespace GeminiChanOverlay
                 PersistPetConfigPatch();
             }
             TransitionAction("snack_eat", PRI_TAP_INTERACT, 1, false, PickRandom(LinesFeedFish), 4200, true);
-            StartSettleMotion(0.40, -8.5, 0.036);
         }
 
         private void TriggerHairBreeze()
@@ -3372,7 +3362,6 @@ namespace GeminiChanOverlay
                             // 8% brief portrait stand with friendly chatter
                             if (_cfg.ChatterEnabled)
                             {
-                                StartSettleMotion(0.30, -3.0, 0.015);
                                 ShowBubble(PickRandom(LinesIdleChat), 3800);
                             }
                         }
