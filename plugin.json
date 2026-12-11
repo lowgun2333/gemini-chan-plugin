@@ -1,0 +1,19 @@
+{
+  "name": "gemini-chan",
+  "displayName": "Gemini娘",
+  "version": "2.1.0",
+  "description": "Gemini娘 Antigravity 伴侣与订阅额度插件：包含窗口吸附轻量透明悬浮宠、dsh-pet 风格桌宠配置中心、Hooks 工作状态联动，以及 Google AI 订阅额度与 DeepSeek 余额实时看板。",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "lowgun2333",
+    "url": "https://github.com/lowgun2333"
+  },
+  "homepage": "https://github.com/lowgun2333/gemini-chan-plugin",
+  "repository": "https://github.com/lowgun2333/gemini-chan-plugin",
+  "license": "MIT",
+  "suggestedPrompts": [
+    "打开 Gemini 娘配置中心并启动窗口吸附悬浮宠",
+    "查询当前的 Google AI 订阅剩余额度与重置倒计时",
+    "在右侧栏唤出 Gemini 娘陪我写代码"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "gemini-chan-work-status": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python hook_handler.py PreInvocation",
+        "timeout": 3
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python hook_handler.py Stop",
+        "timeout": 3
+      }
+    ]
+  }
+}
